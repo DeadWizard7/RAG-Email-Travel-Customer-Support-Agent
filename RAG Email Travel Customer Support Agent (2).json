@@ -1,0 +1,672 @@
+{
+  "name": "RAG Email Travel Customer Support Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "INBOX"
+          ],
+          "q": "is:unread"
+        },
+        "options": {}
+      },
+      "id": "0fcfc333-778d-46e1-99da-558a9f877c62",
+      "name": "Gmail Trigger - New Support Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -864,
+        208
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "eKOClWBUKV62KXkj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "customerEmail",
+              "type": "string",
+              "value": "={{ $json.from.value[0].address }}"
+            },
+            {
+              "id": "2",
+              "name": "customerName",
+              "type": "string",
+              "value": "={{ $json.from.value[0].name }}"
+            },
+            {
+              "id": "3",
+              "name": "subject",
+              "type": "string",
+              "value": "={{ $json.subject }}"
+            },
+            {
+              "id": "4",
+              "name": "bodyText",
+              "type": "string",
+              "value": "={{ $json.text.split('\\n\\nOn ')[0].trim() }}"
+            },
+            {
+              "id": "5",
+              "name": "threadId",
+              "type": "string",
+              "value": "={{ $json.threadId }}"
+            },
+            {
+              "id": "6",
+              "name": "messageId",
+              "type": "string",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4e759a92-7afa-4676-bb99-21c475d28e48",
+      "name": "Extract & Clean Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -640,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "892ddb82-cf2f-4d6c-b903-846bada95bd9",
+      "name": "OpenAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -192,
+        448
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Customer name: {{ $('Extract & Clean Email').item.json.customerName }}\nSubject: {{ $('Extract & Clean Email').item.json.subject }}\n\nCustomer message:\n{{ $('Extract & Clean Email').item.json.bodyText }}",
+        "options": {
+          "systemMessage": "You are a customer support agent for our company, replying by email. Always search the company_knowledge_base tool first for any factual, policy, product, billing, or account question before answering. Only state facts that are supported by the retrieved knowledge base content. If the knowledge base does not contain enough information to answer confidently, say so clearly and tell the customer their query is being escalated to a specialist - do NOT guess or make up policy details. Keep a warm, professional, concise tone. Sign off as 'Customer Support Team'. Output only the email reply body, no subject line."
+        }
+      },
+      "id": "a1c21835-4410-46ab-9861-1f22e56b359e",
+      "name": "AI Support Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        -384,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "draftBody",
+              "type": "string",
+              "value": "={{ $json.output }}\n\n---\nOriginal message from {{ $('Extract & Clean Email').item.json.customerName }}:\n{{ $('Extract & Clean Email').item.json.bodyText }}"
+            },
+            {
+              "id": "2",
+              "name": "draftSubject",
+              "type": "string",
+              "value": "=Re: {{ $('Extract & Clean Email').item.json.subject }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5dcc2342-28b1-476b-892e-c2cf582d2756",
+      "name": "Format Draft Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        80,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.draftSubject }}",
+        "message": "={{ $json.draftBody }}",
+        "options": {
+          "threadId": "={{ $('Extract & Clean Email').item.json.threadId }}",
+          "sendTo": "={{ $('Extract & Clean Email').item.json.customerEmail }}"
+        }
+      },
+      "id": "ef3a922e-0c7d-4842-bd02-7b3cbdc22281",
+      "name": "Gmail: Save Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        304,
+        208
+      ],
+      "webhookId": "f9c9c167-fda3-4b6f-b3f9-e44f434991fe",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "eKOClWBUKV62KXkj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "REVIEWER_EMAIL@company.com",
+        "subject": "=Approval needed: reply to {{ $('Extract & Clean Email').item.json.customerName }}",
+        "message": "=<p><b>Customer question:</b><br>{{ $('Extract & Clean Email').item.json.bodyText }}</p><p><b>AI draft reply:</b><br>{{ $('Format Draft Reply').item.json.draftBody }}</p><p><a href=\"https://YOUR_N8N_HOST/webhook/support-approve?executionId={{ $execution.id }}&approved=true\">Approve & Send</a> &nbsp;|&nbsp; <a href=\"https://YOUR_N8N_HOST/webhook/support-approve?executionId={{ $execution.id }}&approved=false\">Reject</a></p>",
+        "options": {}
+      },
+      "id": "59cd6608-596b-4040-ae74-c1f7a4b44af5",
+      "name": "Gmail: Send Approval Request",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        528,
+        208
+      ],
+      "webhookId": "b786d487-a477-40bb-83e3-17da133abdf1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "eKOClWBUKV62KXkj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "id": "e8029b45-51d4-4d76-aba7-78e237b9b0ab",
+      "name": "Wait for Human Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        752,
+        208
+      ],
+      "webhookId": "support-approval-wait"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{ $json.query.approved }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3648f8aa-c03c-4ec8-9581-e787ef7b9ba3",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        976,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $('Extract & Clean Email').item.json.messageId }}",
+        "message": "={{ $('Format Draft Reply').item.json.draftBody }}",
+        "options": {}
+      },
+      "id": "75563376-8f07-4d65-bf9c-b2634900a483",
+      "name": "Gmail: Send Reply to Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        112
+      ],
+      "webhookId": "4eed1bd2-70df-4ade-8a8c-edcb74344fea",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "eKOClWBUKV62KXkj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "customer",
+              "type": "string",
+              "value": "={{ $('Extract & Clean Email').item.json.customerEmail }}"
+            },
+            {
+              "id": "2",
+              "name": "subject",
+              "type": "string",
+              "value": "={{ $('Extract & Clean Email').item.json.subject }}"
+            },
+            {
+              "id": "3",
+              "name": "status",
+              "type": "string",
+              "value": "={{ $json.query.approved === 'true' ? 'sent' : 'rejected' }}"
+            },
+            {
+              "id": "4",
+              "name": "timestamp",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "23361139-9f47-436a-a85f-45c29aa8c7ea",
+      "name": "Log Outcome",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1424,
+        208
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "adb854e9-c5b4-4b03-9857-cc97ee77bc4d",
+      "name": "When clicking Execute workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -864,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "16fTFShXUjmScawzd5zWbtZvqKJxWdK0i",
+          "mode": "list",
+          "cachedResultName": "WANDERLUST TRAVEL.pdf",
+          "cachedResultUrl": "https://drive.google.com/file/d/16fTFShXUjmScawzd5zWbtZvqKJxWdK0i/view?usp=drivesdk"
+        },
+        "options": {}
+      },
+      "id": "5a96dbdb-6f8c-4fd2-bf4c-cea119f7c8d7",
+      "name": "Download file",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -640,
+        720
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "e6j4lU8HbtaS3ySx",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "binary",
+        "loader": "pdfLoader",
+        "options": {}
+      },
+      "id": "516084ff-6453-4475-9a41-4b07b36aa4db",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        -264,
+        936
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "SUPPORT_TEAM@company.com",
+        "subject": "=Draft rejected - manual reply needed for {{ $('Extract & Clean Email').item.json.customerName }}",
+        "message": "=The AI draft for this customer was rejected. Please edit the saved Gmail draft and send manually.\\n\\nCustomer: {{ $('Extract & Clean Email').item.json.customerEmail }}\\nSubject: {{ $('Extract & Clean Email').item.json.subject }}",
+        "options": {}
+      },
+      "id": "b16ae08b-3655-46b9-91fa-dfedee45d847",
+      "name": "Gmail: Notify Team of Rejection",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        304
+      ],
+      "webhookId": "0040c085-deaa-4226-a1ad-7e4780435e12",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "eKOClWBUKV62KXkj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite-preview",
+        "options": {}
+      },
+      "id": "26f7aad2-008a-4b87-820e-0f0a00c3032d",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -408,
+        232
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "eMBmEKwSNwKT4XDF",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "list",
+          "cachedResultName": "documents"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [
+        -336,
+        720
+      ],
+      "id": "bd122fd4-7a47-490b-9143-d6428523e110",
+      "name": "Supabase Vector Store",
+      "credentials": {
+        "supabaseApi": {
+          "id": "nyrQoMpAc0ZRsyjS",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Search the company's knowledge base (FAQs, policies, product docs, resolved tickets) for information relevant to the customer's question. Always use this before answering a policy, product, or account question.",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "list",
+          "cachedResultName": "documents"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [
+        -280,
+        232
+      ],
+      "id": "53a95803-7434-46a4-9c7d-f9ccdff1a519",
+      "name": "Supabase Vector Store1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "nyrQoMpAc0ZRsyjS",
+          "name": "Supabase account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger - New Support Email": {
+      "main": [
+        [
+          {
+            "node": "Extract & Clean Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & Clean Email": {
+      "main": [
+        [
+          {
+            "node": "AI Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          },
+          {
+            "node": "Supabase Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Support Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Save Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Save Draft": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Send Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Send Approval Request": {
+      "main": [
+        [
+          {
+            "node": "Wait for Human Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Human Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Send Reply to Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail: Notify Team of Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Send Reply to Customer": {
+      "main": [
+        [
+          {
+            "node": "Log Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking Execute workflow": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: Notify Team of Rejection": {
+      "main": [
+        [
+          {
+            "node": "Log Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase Vector Store1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "b2fdf55e-db59-4200-a0d4-8af58d0e1fff",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "cd73fab5a4f1a786ca110bad49bc4bb133334fc92cb8c75a1639d750b9ec3b50"
+  },
+  "nodeGroups": [],
+  "id": "nZp8yblaAI01GhdS",
+  "tags": []
+}
